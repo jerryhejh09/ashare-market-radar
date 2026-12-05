@@ -1,0 +1,16 @@
+services:
+  market-hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: a-share-market-hub
+    restart: unless-stopped
+    ports:
+      # 建议配合 Tailscale 内网访问；如仅限 Tailscale，可改为 "${TAILSCALE_IP:-127.0.0.1}:8765:8765"
+      - "8765:8765"
+    environment:
+      - TZ=Asia/Shanghai
+      - HUB_API_KEY=${HUB_API_KEY:-change-me-to-strong-secret}
+    volumes:
+      - ../data:/app/data
+      - ../output:/app/output

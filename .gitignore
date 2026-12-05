@@ -1,0 +1,22 @@
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local market databases, logs & generated dashboards
+data/
+output/
+
+# Secrets & local environment overrides
+.env
+.env.*
+*.pem
+*.key
+
+# macOS / IDE metadata
+.DS_Store
+.idea/
+.vscode/

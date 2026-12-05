@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A股 K线终端 · 10年前复权</title>
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #111827;
+      --panel-2: #161f31;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --up: #ef4444;
+      --down: #10b981;
+      --ma20: #f59e0b;
+      --ma60: #38bdf8;
+      --accent: #3b82f6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      z-index: 30;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ef4444, #f59e0b);
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+    }
+
+    /* Search box */
+    .search-wrap {
+      position: relative;
+      width: 310px;
+      max-width: 100%;
+    }
+    .search-input {
+      width: 100%;
+      padding: 8px 36px 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #2b3648;
+      background: #0d1422;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .search-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+    }
+    .search-kbd {
+      position: absolute;
+      right: 9px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 11px;
+      color: var(--muted);
+      border: 1px solid #334155;
+      border-radius: 4px;
+      padding: 1px 5px;
+      pointer-events: none;
+    }
+
+    .dropdown {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: #131c2e;
+      border: 1px solid #2b3648;
+      border-radius: 10px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      max-height: 360px;
+      overflow-y: auto;
+      display: none;
+      z-index: 50;
+    }
+    .dropdown.open { display: block; }
+    .dd-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      font-size: 13px;
+    }
+    .dd-item:last-child { border-bottom: none; }
+    .dd-item:hover, .dd-item.active {
+      background: rgba(59, 130, 246, 0.18);
+    }
+    .dd-left { display: flex; align-items: center; gap: 8px; }
+    .dd-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: #93c5fd; }
+    .dd-name { font-weight: 600; color: #f3f4f6; }
+    .dd-right { display: flex; align-items: center; gap: 6px; }
+    .dd-py {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .mkt-tag {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .mkt-sh { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .mkt-sz { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+    .mkt-bj { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; }
+    .dd-empty { padding: 12px; color: var(--muted); font-size: 13px; text-align: center; }
+
+    /* Segmented buttons */
+    .seg-group {
+      display: inline-flex;
+      background: #0d1422;
+      border: 1px solid #263143;
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    /* MA toggle pills */
+    .ma-group { display: flex; align-items: center; gap: 8px; }
+    .ma-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid #2b3648;
+      background: #0d1422;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.15s, border-color 0.15s;
+    }
+    .ma-pill.off { opacity: 0.42; }
+    .ma-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    .spacer { flex: 1; }
+
+    .quick-chips {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .chip {
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: #172033;
+      border: 1px solid #263143;
+      color: #cbd5e1;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .chip:hover { background: #1e293b; border-color: #475569; }
+
+    .icon-btn {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #263143;
+      background: #0d1422;
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .icon-btn:hover { color: var(--text); border-color: #475569; }
+
+    /* Info + HUD bar */
+    .hud {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 18px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .stock-title {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stock-name { font-size: 20px; font-weight: 700; color: #f9fafb; }
+    .stock-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      color: #93c5fd;
+    }
+    .stock-price {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .stock-chg {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .up { color: var(--up); }
+    .down { color: var(--down); }
+
+    .ohlc-hud {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+    }
+    .hud-kv span.k { color: var(--muted); margin-right: 4px; }
+    .hud-ma20 { color: var(--ma20); font-weight: 600; }
+    .hud-ma60 { color: var(--ma60); font-weight: 600; }
+
+    /* Chart area */
+    .chart-shell {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+    }
+    #chart {
+      width: 100%;
+      height: 100%;
+    }
+
+    .status-overlay {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(11, 16, 27, 0.72);
+      backdrop-filter: blur(2px);
+      z-index: 20;
+      font-size: 14px;
+      color: var(--text);
+    }
+    .status-overlay.show { display: flex; }
+
+    /* API Key Modal (for direct VPS access) */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 380px;
+      max-width: 92vw;
+      background: #131c2e;
+      border: 1px solid #2b3648;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+    .modal h3 { font-size: 16px; margin-bottom: 8px; }
+    .modal p { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; line-height: 1.5; }
+    .modal input {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0b101b;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 7px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid #334155;
+      border-radius: 7px;
+      padding: 7px 14px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>A股 K线终端</span>
+    </div>
+
+    <div class="search-wrap">
+      <input
+        id="searchInput"
+        class="search-input"
+        type="text"
+        autocomplete="off"
+        placeholder="输入缩写(gzmt) / 代码(600519) / 名称"
+      />
+      <span class="search-kbd">/</span>
+      <div id="dropdown" class="dropdown"></div>
+    </div>
+
+    <div class="seg-group" id="periodGroup">
+      <button class="seg-btn active" data-period="daily">日线</button>
+      <button class="seg-btn" data-period="weekly">周线</button>
+      <button class="seg-btn" data-period="monthly">月线</button>
+    </div>
+
+    <div class="ma-group">
+      <button class="ma-pill" id="toggleMa20" data-ma="20">
+        <span class="ma-dot" style="background: var(--ma20)"></span>
+        <span id="labelMa20">MA20</span>
+      </button>
+      <button class="ma-pill" id="toggleMa60" data-ma="60">
+        <span class="ma-dot" style="background: var(--ma60)"></span>
+        <span id="labelMa60">MA60</span>
+      </button>
+    </div>
+
+    <div class="seg-group" id="rangeGroup">
+      <button class="seg-btn" data-range="120">6M</button>
+      <button class="seg-btn active" data-range="250">1Y</button>
+      <button class="seg-btn" data-range="750">3Y</button>
+      <button class="seg-btn" data-range="1250">5Y</button>
+      <button class="seg-btn" data-range="all">10Y</button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div class="quick-chips">
+      <button class="chip" data-sym="sh600519">贵州茅台</button>
+      <button class="chip" data-sym="sz300750">宁德时代</button>
+      <button class="chip" data-sym="sz002371">北方华创</button>
+      <button class="chip" data-sym="sz002594">比亚迪</button>
+      <button class="chip" data-sym="sh601318">中国平安</button>
+    </div>
+
+    <button class="icon-btn" id="btnApiKey" title="设置 API Key">Key</button>
+  </header>
+
+  <section class="hud">
+    <div class="stock-title">
+      <span class="stock-name" id="hdrName">加载中...</span>
+      <span class="stock-code" id="hdrCode">--</span>
+      <span class="stock-price" id="hdrPrice">--</span>
+      <span class="stock-chg" id="hdrChg">--</span>
+    </div>
+    <div class="ohlc-hud" id="ohlcHud">
+      <span class="hud-kv"><span class="k">日期</span><span id="hDate">--</span></span>
+      <span class="hud-kv"><span class="k">开</span><span id="hOpen">--</span></span>
+      <span class="hud-kv"><span class="k">高</span><span id="hHigh">--</span></span>
+      <span class="hud-kv"><span class="k">低</span><span id="hLow">--</span></span>
+      <span class="hud-kv"><span class="k">收</span><span id="hClose">--</span></span>
+      <span class="hud-kv"><span class="k">涨跌</span><span id="hPct">--</span></span>
+      <span class="hud-kv"><span class="k">量</span><span id="hVol">--</span></span>
+      <span class="hud-kv hud-ma20"><span class="k" style="color:var(--ma20)">MA20</span><span id="hMa20">--</span></span>
+      <span class="hud-kv hud-ma60"><span class="k" style="color:var(--ma60)">MA60</span><span id="hMa60">--</span></span>
+    </div>
+  </section>
+
+  <main class="chart-shell">
+    <div id="chart"></div>
+    <div class="status-overlay" id="overlay">正在加载 10 年前复权 K 线...</div>
+  </main>
+</div>
+
+<!-- API Key Modal -->
+<div class="modal-bg" id="keyModal">
+  <div class="modal">
+    <h3>配置 Data Hub API Key</h3>
+    <p>直连 VPS 端口时需要填写 <code>X-API-Key</code>（仅保存在当前浏览器 localStorage）。</p>
+    <input id="apiKeyInput" type="password" placeholder="输入 X-API-Key" />
+    <div class="modal-actions">
+      <button class="btn-ghost" id="btnCancelKey">取消</button>
+      <button class="btn-primary" id="btnSaveKey">保存并重载</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const state = {
+    symbol: new URLSearchParams(location.search).get("symbol") || "sh600519",
+    period: "daily",
+    showMa20: true,
+    showMa60: true,
+    range: "250",
+    bars: [],
+    barMap: new Map(),
+    meta: null,
+    ddItems: [],
+    ddIndex: -1,
+    apiKey: localStorage.getItem("market_hub_api_key") || "",
+  };
+
+  function apiHeaders() {
+    const h = {};
+    if (state.apiKey) h["X-API-Key"] = state.apiKey;
+    return h;
+  }
+
+  async function apiFetch(url) {
+    const resp = await fetch(url, { headers: apiHeaders() });
+    if (resp.status === 401) {
+      openKeyModal();
+      throw new Error("需要配置 X-API-Key");
+    }
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw new Error(`HTTP ${resp.status}: ${text}`);
+    }
+    return resp.json();
+  }
+
+  // ---------- Chart Setup ----------
+  const chartEl = document.getElementById("chart");
+  const chart = LightweightCharts.createChart(chartEl, {
+    layout: {
+      background: { type: "solid", color: "#0b101b" },
+      textColor: "#9ca3af",
+      fontSize: 12,
+    },
+    grid: {
+      vertLines: { color: "rgba(31, 41, 55, 0.55)" },
+      horzLines: { color: "rgba(31, 41, 55, 0.55)" },
+    },
+    crosshair: {
+      mode: LightweightCharts.CrosshairMode.Normal,
+      vertLine: { color: "#475569", labelBackgroundColor: "#1e293b" },
+      horzLine: { color: "#475569", labelBackgroundColor: "#1e293b" },
+    },
+    rightPriceScale: {
+      borderColor: "#1f2937",
+      scaleMargins: { top: 0.06, bottom: 0.24 },
+    },
+    timeScale: {
+      borderColor: "#1f2937",
+      timeVisible: false,
+      rightOffset: 8,
+    },
+    localization: {
+      dateFormat: "yyyy-MM-dd",
+    },
+  });
+
+  const candleSeries = chart.addCandlestickSeries({
+    upColor: "#ef4444",
+    downColor: "#10b981",
+    borderUpColor: "#ef4444",
+    borderDownColor: "#10b981",
+    wickUpColor: "#ef4444",
+    wickDownColor: "#10b981",
+  });
+
+  const ma20Series = chart.addLineSeries({
+    color: "#f59e0b",
+    lineWidth: 1.8,
+    priceLineVisible: false,
+    lastValueVisible: true,
+    crosshairMarkerVisible: false,
+  });
+
+  const ma60Series = chart.addLineSeries({
+    color: "#38bdf8",
+    lineWidth: 1.8,
+    priceLineVisible: false,
+    lastValueVisible: true,
+    crosshairMarkerVisible: false,
+  });
+
+  const volSeries = chart.addHistogramSeries({
+    priceFormat: { type: "volume" },
+    priceScaleId: "",
+  });
+  volSeries.priceScale().applyOptions({
+    scaleMargins: { top: 0.80, bottom: 0.0 },
+  });
+
+  new ResizeObserver(() => {
+    chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+  }).observe(chartEl);
+
+  function fmtNum(v, digits = 2) {
+    return v == null || Number.isNaN(v) ? "--" : Number(v).toFixed(digits);
+  }
+  function fmtVol(v) {
+    if (v == null || Number.isNaN(v)) return "--";
+    const n = Number(v);
+    if (n >= 1e8) return (n / 1e8).toFixed(2) + "亿";
+    if (n >= 1e4) return (n / 1e4).toFixed(1) + "万";
+    return n.toFixed(0);
+  }
+
+  function renderHud(bar) {
+    if (!bar) return;
+    document.getElementById("hDate").textContent = bar.date;
+    document.getElementById("hOpen").textContent = fmtNum(bar.open);
+    document.getElementById("hHigh").textContent = fmtNum(bar.high);
+    document.getElementById("hLow").textContent = fmtNum(bar.low);
+    document.getElementById("hClose").textContent = fmtNum(bar.close);
+    const pctEl = document.getElementById("hPct");
+    if (bar.pct_chg == null) {
+      pctEl.textContent = "--";
+      pctEl.className = "";
+    } else {
+      const sign = bar.pct_chg > 0 ? "+" : "";
+      pctEl.textContent = `${sign}${bar.pct_chg.toFixed(2)}%`;
+      pctEl.className = bar.pct_chg >= 0 ? "up" : "down";
+    }
+    document.getElementById("hVol").textContent = fmtVol(bar.volume);
+    document.getElementById("hMa20").textContent = fmtNum(bar.ma20);
+    document.getElementById("hMa60").textContent = fmtNum(bar.ma60);
+  }
+
+  chart.subscribeCrosshairMove((param) => {
+    if (!param || !param.time) {
+      if (state.bars.length) renderHud(state.bars[state.bars.length - 1]);
+      return;
+    }
+    const bar = state.barMap.get(String(param.time));
+    if (bar) renderHud(bar);
+  });
+
+  function applyVisibleRange() {
+    const total = state.bars.length;
+    if (!total) return;
+    if (state.range === "all") {
+      chart.timeScale().fitContent();
+      return;
+    }
+    let count = parseInt(state.range, 10);
+    if (state.period === "weekly") count = Math.max(30, Math.round(count / 5));
+    if (state.period === "monthly") count = Math.max(24, Math.round(count / 21));
+    const from = Math.max(0, total - count);
+    chart.timeScale().setVisibleLogicalRange({ from, to: total + 5 });
+  }
+
+  function setOverlay(text, visible) {
+    const el = document.getElementById("overlay");
+    el.textContent = text;
+    el.classList.toggle("show", visible);
+  }
+
+  async function loadStock(query) {
+    if (!query) return;
+    setOverlay(`正在加载 ${query} (${state.period})...`, true);
+    try {
+      const res = await apiFetch(
+        `/api/stocks/kline/${encodeURIComponent(query)}?period=${state.period}`
+      );
+      state.symbol = res.symbol;
+      state.meta = res;
+      state.bars = res.data || [];
+      state.barMap = new Map(state.bars.map((b) => [b.date, b]));
+
+      // Update URL without reload
+      const u = new URL(location.href);
+      u.searchParams.set("symbol", res.symbol);
+      history.replaceState(null, "", u.toString());
+
+      // Header
+      document.getElementById("hdrName").textContent = res.name;
+      document.getElementById("hdrCode").textContent =
+        `${res.symbol.toUpperCase()} · ${(res.pinyin || "").toUpperCase()} · ${res.count}根K线`;
+      const latest = res.latest;
+      const pEl = document.getElementById("hdrPrice");
+      const cEl = document.getElementById("hdrChg");
+      if (latest) {
+        const isUp = (latest.pct_chg ?? 0) >= 0;
+        pEl.textContent = fmtNum(latest.close);
+        pEl.className = `stock-price ${isUp ? "up" : "down"}`;
+        const sign = (latest.pct_chg ?? 0) > 0 ? "+" : "";
+        cEl.textContent = latest.pct_chg == null ? "--" : `${sign}${latest.pct_chg.toFixed(2)}%`;
+        cEl.className = `stock-chg ${isUp ? "up" : "down"}`;
+        renderHud(latest);
+      }
+
+      // Period-aware MA labels
+      const unit = state.period === "daily" ? "日" : state.period === "weekly" ? "周" : "月";
+      document.getElementById("labelMa20").textContent = `MA20 (${unit})`;
+      document.getElementById("labelMa60").textContent = `MA60 (${unit})`;
+
+      // Feed series
+      const candles = [];
+      const ma20 = [];
+      const ma60 = [];
+      const vols = [];
+      for (const b of state.bars) {
+        candles.push({ time: b.date, open: b.open, high: b.high, low: b.low, close: b.close });
+        if (b.ma20 != null) ma20.push({ time: b.date, value: b.ma20 });
+        if (b.ma60 != null) ma60.push({ time: b.date, value: b.ma60 });
+        const up = b.close >= b.open;
+        vols.push({
+          time: b.date,
+          value: b.volume || 0,
+          color: up ? "rgba(239, 68, 68, 0.42)" : "rgba(16, 185, 129, 0.42)",
+        });
+      }
+
+      candleSeries.setData(candles);
+      ma20Series.setData(ma20);
+      ma60Series.setData(ma60);
+      volSeries.setData(vols);
+      ma20Series.applyOptions({ visible: state.showMa20 });
+      ma60Series.applyOptions({ visible: state.showMa60 });
+
+      applyVisibleRange();
+      setOverlay("", false);
+    } catch (err) {
+      setOverlay(`加载失败：${err.message}`, true);
+    }
+  }
+
+  // ---------- Autocomplete Search ----------
+  const searchInput = document.getElementById("searchInput");
+  const dropdown = document.getElementById("dropdown");
+  let searchTimer = null;
+
+  function closeDropdown() {
+    dropdown.classList.remove("open");
+    state.ddIndex = -1;
+  }
+
+  function renderDropdown(items) {
+    state.ddItems = items;
+    state.ddIndex = items.length ? 0 : -1;
+    if (!items.length) {
+      dropdown.innerHTML = `<div class="dd-empty">未找到匹配的 A 股标的</div>`;
+      dropdown.classList.add("open");
+      return;
+    }
+    const mktLabel = { sh: "沪", sz: "深", bj: "北" };
+    dropdown.innerHTML = items
+      .map(
+        (it, idx) => `
+        <div class="dd-item ${idx === 0 ? "active" : ""}" data-idx="${idx}">
+          <div class="dd-left">
+            <span class="dd-code">${it.code}</span>
+            <span class="dd-name">${it.name}</span>
+          </div>
+          <div class="dd-right">
+            <span class="dd-py">${it.pinyin || ""}</span>
+            <span class="mkt-tag mkt-${it.market}">${mktLabel[it.market] || it.market}</span>
+          </div>
+        </div>`
+      )
+      .join("");
+    dropdown.classList.add("open");
+  }
+
+  function highlightDropdown() {
+    dropdown.querySelectorAll(".dd-item").forEach((el, idx) => {
+      el.classList.toggle("active", idx === state.ddIndex);
+      if (idx === state.ddIndex) el.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  async function doSearch(q) {
+    try {
+      const res = await apiFetch(`/api/stocks/search?q=${encodeURIComponent(q)}&limit=15`);
+      renderDropdown(res.data || []);
+    } catch (e) {
+      // ignore transient
+    }
+  }
+
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.trim();
+    clearTimeout(searchTimer);
+    if (!q) {
+      closeDropdown();
+      return;
+    }
+    searchTimer = setTimeout(() => doSearch(q), 120);
+  });
+
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" && state.ddItems.length) {
+      e.preventDefault();
+      state.ddIndex = (state.ddIndex + 1) % state.ddItems.length;
+      highlightDropdown();
+    } else if (e.key === "ArrowUp" && state.ddItems.length) {
+      e.preventDefault();
+      state.ddIndex = (state.ddIndex - 1 + state.ddItems.length) % state.ddItems.length;
+      highlightDropdown();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (state.ddIndex >= 0 && state.ddItems[state.ddIndex]) {
+        const chosen = state.ddItems[state.ddIndex];
+        searchInput.value = `${chosen.code} ${chosen.name}`;
+        closeDropdown();
+        loadStock(chosen.symbol);
+      } else if (searchInput.value.trim()) {
+        closeDropdown();
+        loadStock(searchInput.value.trim());
+      }
+    } else if (e.key === "Escape") {
+      closeDropdown();
+      searchInput.blur();
+    }
+  });
+
+  dropdown.addEventListener("mousedown", (e) => {
+    const itemEl = e.target.closest(".dd-item");
+    if (!itemEl) return;
+    const chosen = state.ddItems[Number(itemEl.dataset.idx)];
+    if (chosen) {
+      searchInput.value = `${chosen.code} ${chosen.name}`;
+      closeDropdown();
+      loadStock(chosen.symbol);
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".search-wrap")) closeDropdown();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && document.activeElement !== searchInput && !document.getElementById("keyModal").classList.contains("open")) {
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+    }
+  });
+
+  // ---------- Controls ----------
+  document.getElementById("periodGroup").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    document.querySelectorAll("#periodGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.period = btn.dataset.period;
+    loadStock(state.symbol);
+  });
+
+  document.getElementById("rangeGroup").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    document.querySelectorAll("#rangeGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.range = btn.dataset.range;
+    applyVisibleRange();
+  });
+
+  document.getElementById("toggleMa20").addEventListener("click", (e) => {
+    state.showMa20 = !state.showMa20;
+    e.currentTarget.classList.toggle("off", !state.showMa20);
+    ma20Series.applyOptions({ visible: state.showMa20 });
+  });
+
+  document.getElementById("toggleMa60").addEventListener("click", (e) => {
+    state.showMa60 = !state.showMa60;
+    e.currentTarget.classList.toggle("off", !state.showMa60);
+    ma60Series.applyOptions({ visible: state.showMa60 });
+  });
+
+  document.querySelectorAll(".chip").forEach((el) => {
+    el.addEventListener("click", () => {
+      searchInput.value = "";
+      loadStock(el.dataset.sym);
+    });
+  });
+
+  // ---------- API Key Modal ----------
+  const keyModal = document.getElementById("keyModal");
+  const apiKeyInput = document.getElementById("apiKeyInput");
+  function openKeyModal() {
+    apiKeyInput.value = state.apiKey;
+    keyModal.classList.add("open");
+    setTimeout(() => apiKeyInput.focus(), 50);
+  }
+  document.getElementById("btnApiKey").addEventListener("click", openKeyModal);
+  document.getElementById("btnCancelKey").addEventListener("click", () => keyModal.classList.remove("open"));
+  document.getElementById("btnSaveKey").addEventListener("click", () => {
+    state.apiKey = apiKeyInput.value.trim();
+    localStorage.setItem("market_hub_api_key", state.apiKey);
+    keyModal.classList.remove("open");
+    loadStock(state.symbol);
+  });
+
+  // Initial load
+  loadStock(state.symbol);
+</script>
+</body>
+</html>
